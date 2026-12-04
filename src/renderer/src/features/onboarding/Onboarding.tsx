@@ -123,23 +123,25 @@ export function Onboarding(): JSX.Element {
                 Settings means they never find it. */}
             <div className={styles.mascotChoice}>
               <Button
-                variant={settings.mascot.enabled && settings.mascot.visibility === 'always' ? 'primary' : 'secondary'}
+                variant={settings.pet.enabled ? 'primary' : 'secondary'}
                 icon="mascot"
-                onClick={() => void patch({ mascot: { enabled: true, visibility: 'always' } })}
+                // "Always on screen" is the roaming 3D pet; one companion at a time.
+                onClick={() => void patch({ pet: { enabled: true }, mascot: { enabled: false } })}
               >
                 {t('settings.mascot.visibility.always')}
               </Button>
               <Button
-                variant={settings.mascot.enabled && settings.mascot.visibility === 'onAlert' ? 'primary' : 'secondary'}
+                variant={!settings.pet.enabled && settings.mascot.enabled && settings.mascot.visibility === 'onAlert' ? 'primary' : 'secondary'}
                 icon="bell"
-                onClick={() => void patch({ mascot: { enabled: true, visibility: 'onAlert' } })}
+                // Only the classic mascot has an off-screen, reminders-only mode.
+                onClick={() => void patch({ pet: { enabled: false }, mascot: { enabled: true, visibility: 'onAlert' } })}
               >
                 {t('settings.mascot.visibility.onAlert')}
               </Button>
               <Button
-                variant={!settings.mascot.enabled ? 'primary' : 'secondary'}
+                variant={!settings.mascot.enabled && !settings.pet.enabled ? 'primary' : 'secondary'}
                 icon="close"
-                onClick={() => void patch({ mascot: { enabled: false } })}
+                onClick={() => void patch({ pet: { enabled: false }, mascot: { enabled: false } })}
               >
                 {t('common.off')}
               </Button>

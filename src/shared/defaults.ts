@@ -10,7 +10,7 @@ import { listReminderDefinitions } from './reminders/catalog'
 import type { AppSettings, ReminderSettings, ShortcutSettings } from './types/settings'
 import { clone } from './util'
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 /** Reminder defaults are assembled from the catalog so plugins seed themselves. */
 function defaultReminders(): Record<string, ReminderSettings> {
@@ -34,7 +34,8 @@ const defaultShortcuts: ShortcutSettings = {
   drinkWaterNow: null,
   startEyeBreak: null,
   toggleDoNotDisturb: 'Control+Alt+D',
-  toggleMascot: null
+  toggleMascot: null,
+  togglePet: null
 }
 
 export function createDefaultSettings(): AppSettings {
@@ -86,8 +87,10 @@ export function createDefaultSettings(): AppSettings {
       }
     },
 
+    // The 3D pet is the default companion; the classic strip mascot is still
+    // one switch away in Settings → Mascot.
     mascot: {
-      enabled: true,
+      enabled: false,
       visibility: 'always',
       skin: 'mint',
       size: 120,
@@ -99,6 +102,17 @@ export function createDefaultSettings(): AppSettings {
       clickThrough: true,
       speechBubbles: true,
       sleepAfterIdleMinutes: 5
+    },
+
+    pet: {
+      enabled: true,
+      character: 'mochi',
+      roaming: true,
+      size: 130,
+      speed: 1,
+      speechBubbles: true,
+      sleepAfterIdleMinutes: 5,
+      position: null
     },
 
     shortcuts: { ...defaultShortcuts }
@@ -123,6 +137,8 @@ export const LIMITS = {
   mascotSpeed: { min: 0.3, max: 2.5, step: 0.1 },
   mascotOffset: { min: -200, max: 200, step: 4 },
   sleepAfterIdleMinutes: { min: 1, max: 120, step: 1 },
+  petSize: { min: 80, max: 240, step: 2 },
+  petSpeed: { min: 0.3, max: 2.5, step: 0.1 },
   snoozeMinutes: { min: 1, max: 120, step: 1 }
 } as const
 

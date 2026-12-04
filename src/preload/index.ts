@@ -12,7 +12,7 @@
  *     reads `nudge.reminders.snooze('water', 5)` instead of assembling channel
  *     strings, which is both nicer and impossible to typo into a silent no-op.
  *
- * The same bundle loads into all four renderers; each uses the slice it needs.
+ * The same bundle loads into all five renderers; each uses the slice it needs.
  */
 
 import { contextBridge, ipcRenderer } from 'electron'
@@ -102,6 +102,16 @@ const api = {
     reportRetired: () => invoke('mascot:retired')
   },
 
+  /** Pet window only — main refuses these from any other window. */
+  pet: {
+    setInteractive: (interactive: boolean) => invoke('pet:setInteractive', { interactive }),
+    poke: () => invoke('pet:poke'),
+    dragStart: () => invoke('pet:dragStart'),
+    dragEnd: () => invoke('pet:dragEnd'),
+    contextMenu: () => invoke('pet:contextMenu'),
+    reportError: (message: string) => invoke('pet:reportError', { message: String(message).slice(0, 500) })
+  },
+
   sound: {
     preview: (soundId: SoundId, volume: number, customPath: string | null = null) =>
       invoke('sound:preview', { soundId, volume, customPath }),
@@ -133,6 +143,8 @@ const api = {
     breakUpdate: (listener: (payload: IpcEventPayload<'break:update'>) => void) => subscribe('break:update', listener),
     /** Mascot window only. */
     mascotCommand: (listener: (payload: IpcEventPayload<'mascot:command'>) => void) => subscribe('mascot:command', listener),
+    /** Pet window only. */
+    petCommand: (listener: (payload: IpcEventPayload<'pet:command'>) => void) => subscribe('pet:command', listener),
     /** Audio-host window only. */
     soundPlay: (listener: (payload: IpcEventPayload<'sound:play'>) => void) => subscribe('sound:play', listener),
     updateStatus: (listener: (payload: IpcEventPayload<'update:status'>) => void) => subscribe('update:status', listener)

@@ -18,13 +18,15 @@
  */
 
 import { LIMITS, createDefaultSettings } from '@shared/defaults'
-import { LOCALE_IDS, MASCOT_SKINS, MASCOT_VISIBILITIES, SHORTCUT_ACTIONS, SOUND_IDS, THEME_IDS } from '@shared/types/settings'
+import { LOCALE_IDS, MASCOT_SKINS, MASCOT_VISIBILITIES, PET_CHARACTERS, SHORTCUT_ACTIONS, SOUND_IDS, THEME_IDS } from '@shared/types/settings'
 import type {
   AppSettings,
   LocaleId,
   MascotSkinId,
   MascotVisibility,
   NotificationPrefs,
+  PetCharacterId,
+  PetSettings,
   ReminderSettings,
   ShortcutAction,
   ShortcutSettings,
@@ -146,6 +148,33 @@ function normalizeShortcuts(input: unknown, fallback: ShortcutSettings): Shortcu
   return out
 }
 
+/** A finite screen coordinate. Off-screen values are fixed at runtime, not here. */
+function coordinate(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) < 100_000 ? Math.round(value) : null
+}
+
+function normalizePet(input: unknown, fallback: PetSettings): PetSettings {
+  const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  const rawPosition = (typeof raw.position === 'object' && raw.position !== null ? raw.position : null) as Record<string, unknown> | null
+  const x = rawPosition ? coordinate(rawPosition.x) : null
+  const y = rawPosition ? coordinate(rawPosition.y) : null
+
+  return {
+    enabled: bool(raw.enabled, fallback.enabled),
+    character: oneOf<PetCharacterId>(raw.character, PET_CHARACTERS, fallback.character),
+    roaming: bool(raw.roaming, fallback.roaming),
+    size: bounded(raw.size, LIMITS.petSize, fallback.size),
+    speed: clamp(
+      typeof raw.speed === 'number' && Number.isFinite(raw.speed) ? Math.round(raw.speed * 10) / 10 : fallback.speed,
+      LIMITS.petSpeed.min,
+      LIMITS.petSpeed.max
+    ),
+    speechBubbles: bool(raw.speechBubbles, fallback.speechBubbles),
+    sleepAfterIdleMinutes: bounded(raw.sleepAfterIdleMinutes, LIMITS.sleepAfterIdleMinutes, fallback.sleepAfterIdleMinutes),
+    position: x !== null && y !== null ? { x, y } : null
+  }
+}
+
 /**
  * Turn arbitrary input into a valid `AppSettings`.
  *
@@ -248,6 +277,8 @@ export function normalizeSettings(input: unknown): AppSettings {
     )
   }
 
+  const pet = normalizePet(merged.pet, defaults.pet)
+
   return {
     schemaVersion: defaults.schemaVersion,
     general,
@@ -255,6 +286,7 @@ export function normalizeSettings(input: unknown): AppSettings {
     reminders,
     focus,
     mascot,
+    pet,
     shortcuts: normalizeShortcuts(merged.shortcuts, defaults.shortcuts)
   }
 }
@@ -269,6 +301,6 @@ export function normalizeSettings(input: unknown): AppSettings {
 export function looksLikeSettingsDocument(input: unknown): boolean {
   if (typeof input !== 'object' || input === null) return false
   const raw = input as Record<string, unknown>
-  const markers = ['general', 'reminders', 'notifications', 'focus', 'mascot']
+  const markers = ['general', 'reminders', 'notifications', 'focus', 'mascot', 'pet']
   return markers.some((key) => typeof raw[key] === 'object' && raw[key] !== null)
 }

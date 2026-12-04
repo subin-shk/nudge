@@ -120,5 +120,49 @@ export type MascotCommand =
       homeX: number
     }
 
+/* 3D desktop pet                                                              */
+
+/**
+ * Every pose the pet renderer knows. Main decides *which* one is current; the
+ * renderer owns *how* it looks, so a future GLB rig only has to map these names
+ * to its own clips.
+ */
+export type PetAnimation =
+  | 'idle'
+  | 'walk'
+  | 'hop'
+  | 'lookAround'
+  | 'sit'
+  | 'sleep'
+  | 'wake'
+  | 'happy'
+  | 'surprised'
+  | 'stretch'
+  | 'drink'
+  | 'celebrate'
+  | 'wave'
+  | 'dragged'
+
+/** A command the main process sends to the pet window. Low-frequency by design. */
+export type PetCommand =
+  | {
+      type: 'config'
+      character: string
+      size: number
+      reducedMotion: boolean
+      speechBubbles: boolean
+    }
+  | {
+      type: 'animate'
+      animation: PetAnimation
+      /** Unit vector of travel in screen space while walking/hopping; null otherwise. */
+      heading: { x: number; y: number } | null
+      /** Calm mode (focus session running): smaller, slower motions. */
+      calm: boolean
+    }
+  | { type: 'bubble'; message: string | null; emoji?: string; holdMs: number }
+  /** Main reset click-through on its own (pointer left the window); resync. */
+  | { type: 'interactive'; value: boolean }
+
 /** Screens the dashboard shell can be asked to open from the tray/shortcuts. */
 export type AppRoute = 'dashboard' | 'focus' | 'reminders' | 'stats' | 'achievements' | 'settings'

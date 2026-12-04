@@ -15,6 +15,7 @@ import { Button, Card, CardHeader, Field, SegmentedControl, Select, Slider, Swit
 import { MascotCharacter } from '../mascot/MascotCharacter'
 import { MASCOT_SKIN_LIST, getSkin } from '../mascot/skins'
 import { usePatchSettings, useSettings } from '../../store/useAppStore'
+import { PetSettingsSection } from './PetSettingsSection'
 import { useTranslator } from '../../i18n/useTranslator'
 import styles from './settings.module.css'
 import mascotStyles from '../mascot/mascot.module.css'
@@ -49,7 +50,9 @@ export function MascotSettingsSection(): JSX.Element {
 
   return (
     <>
-      <Card>
+      <PetSettingsSection />
+
+      <Card style={{ marginTop: 'var(--space-4)' }}>
         <CardHeader
           title={t('settings.mascot.preview')}
           icon="mascot"
@@ -75,7 +78,7 @@ export function MascotSettingsSection(): JSX.Element {
       </Card>
 
       <Card style={{ marginTop: 'var(--space-4)' }}>
-        <CardHeader title={t('settings.section.mascot')} icon="settings" />
+        <CardHeader title={t('settings.mascot.classic')} subtitle={t('settings.mascot.classic.desc')} icon="settings" />
 
         <Field label={t('settings.mascot.enabled')}>
           <Switch

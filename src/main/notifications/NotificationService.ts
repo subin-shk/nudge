@@ -38,11 +38,16 @@ export interface SoundPlayerPort {
 }
 
 export interface MascotPort {
-  /** Is the mascot window up and able to deliver a message right now? */
+  /**
+   * Is a companion (classic mascot or 3D pet) up and able to deliver a message?
+   * Each companion's window exists only while its own setting is enabled, so
+   * this also answers "is any companion switched on".
+   */
   isAvailable(): boolean
   announce(input: { kind: string; message: string; emoji: string; animation: MascotAnimation }): void
   dismiss(celebrate: boolean): void
-  perform(animation: MascotAnimation): void
+  /** `message` is an optional speech bubble; companions without one ignore it. */
+  perform(animation: MascotAnimation, message?: string): void
 }
 
 export interface ToastPort {
@@ -117,7 +122,7 @@ export class NotificationService {
       })
     }
 
-    if (prefs.mascot && settings.mascot.enabled && this.mascot.isAvailable()) {
+    if (prefs.mascot && this.mascot.isAvailable()) {
       this.mascot.announce({
         kind: input.kind,
         message: input.message,
@@ -146,7 +151,7 @@ export class NotificationService {
   celebrate(kind: string): void {
     const settings = this.settings.get()
     if (notificationsMuted(settings)) return
-    if (!settings.mascot.enabled || !this.mascot.isAvailable()) return
+    if (!this.mascot.isAvailable()) return
     if (settings.reminders[kind]?.notifications.mascot === false) return
     this.mascot.dismiss(true)
   }
@@ -165,7 +170,7 @@ export class NotificationService {
       timeoutMs: 6000
     })
 
-    if (settings.mascot.enabled && this.mascot.isAvailable()) this.mascot.perform('celebrate')
+    if (this.mascot.isAvailable()) this.mascot.perform('celebrate', this.t('mascot.goalReached'))
     log.info('daily goal met', { kind })
   }
 
@@ -194,15 +199,15 @@ export class NotificationService {
       timeoutMs: 8000
     })
     this.showOsToast(`🏅 ${this.t('achievements.title')}`, name)
-    if (settings.mascot.enabled && this.mascot.isAvailable()) this.mascot.perform('celebrate')
+    if (this.mascot.isAvailable()) this.mascot.perform('celebrate')
   }
 
   announceFocusStarted(): void {
     const settings = this.settings.get()
     if (notificationsMuted(settings)) return
-    if (settings.mascot.enabled && settings.focus.notifications.mascot && this.mascot.isAvailable()) {
+    if (settings.focus.notifications.mascot && this.mascot.isAvailable()) {
       // A wave, then the mascot settles down and keeps out of the way.
-      this.mascot.perform('wave')
+      this.mascot.perform('wave', this.t('mascot.focusStarted'))
     }
   }
 
@@ -229,7 +234,9 @@ export class NotificationService {
 
     this.toast.send({ id: createId('toast'), tone: 'success', title, body, timeoutMs: 7000 })
 
-    if (prefs.mascot && settings.mascot.enabled && this.mascot.isAvailable()) this.mascot.perform('celebrate')
+    if (prefs.mascot && this.mascot.isAvailable()) {
+      this.mascot.perform('celebrate', input.next === null || input.phase === 'focus' ? this.t('mascot.focusDone') : undefined)
+    }
     log.info('focus phase complete', { phase: input.phase, next: input.next })
   }
 

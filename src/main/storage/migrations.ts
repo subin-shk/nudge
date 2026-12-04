@@ -49,7 +49,26 @@ interface MigrationStep {
  *     }
  *   }
  */
-const STEPS: MigrationStep[] = []
+const STEPS: MigrationStep[] = [
+  {
+    to: 2,
+    describe: 'introduce the 3D desktop pet; it takes over from an always-on classic mascot',
+    migrate: (doc) => {
+      if (typeof doc.pet === 'object' && doc.pet !== null) return doc
+      const mascot = (typeof doc.mascot === 'object' && doc.mascot !== null ? { ...(doc.mascot as Document) } : {}) as Document
+      // Someone who chose "only for reminders" asked for a companion that stays
+      // off-screen. The pet has no such mode, so they keep the classic mascot.
+      const wantedAlwaysOn = mascot.enabled !== false && mascot.visibility !== 'onAlert'
+      doc.pet = { enabled: wantedAlwaysOn }
+      if (wantedAlwaysOn) {
+        // Two characters on the desktop by surprise would be worse than either.
+        mascot.enabled = false
+        doc.mascot = mascot
+      }
+      return doc
+    }
+  }
+]
 
 export interface MigrationOutcome {
   document: unknown

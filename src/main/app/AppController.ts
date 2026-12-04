@@ -21,7 +21,8 @@
  * a reminder app is the bug users actually notice.
  */
 
-import { app, dialog, screen, shell } from 'electron'
+import { app, dialog, Menu, screen, shell } from 'electron'
+import type { WebContents } from 'electron'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type { AppRoute, AppRuntime, AppSettings, SoundId } from '@shared/types'
@@ -96,7 +97,10 @@ export class AppController {
     this.stats = new StatsService(this.activityRepo, this.settingsRepo)
     this.power = new PowerService()
 
-    this.windows = new WindowManager(() => this.settingsRepo.get())
+    this.windows = new WindowManager(() => this.settingsRepo.get(), {
+      // Persist where the user dropped the pet, so it is still there next launch.
+      onPositionCommitted: (position) => void this.settingsRepo.patch({ pet: { position } })
+    })
 
     this.notifications = new NotificationService(
       this.settingsRepo,
@@ -122,6 +126,7 @@ export class AppController {
       triggerReminder: (kind) => this.engine.triggerNow(kind),
       setDoNotDisturb: (enabled, forMinutes) => void this.setDoNotDisturb(enabled, forMinutes),
       setMascotEnabled: (enabled) => void this.settingsRepo.patch({ mascot: { enabled } }),
+      setPetEnabled: (enabled) => void this.settingsRepo.patch({ pet: { enabled } }),
       quit: () => this.quit()
     })
 
@@ -140,7 +145,8 @@ export class AppController {
         const active = isDoNotDisturbActive(this.settingsRepo.get())
         void this.setDoNotDisturb(!active, null)
       },
-      toggleMascot: () => void this.settingsRepo.patch({ mascot: { enabled: !this.settingsRepo.get().mascot.enabled } })
+      toggleMascot: () => void this.settingsRepo.patch({ mascot: { enabled: !this.settingsRepo.get().mascot.enabled } }),
+      togglePet: () => void this.settingsRepo.patch({ pet: { enabled: !this.settingsRepo.get().pet.enabled } })
     })
 
     this.updates = new UpdateService()
@@ -281,6 +287,7 @@ export class AppController {
     )
 
     this.windows.reportIdle(idleSeconds)
+    this.windows.petHeartbeat(now, idleSeconds, this.focus.isFocusPhaseRunning())
     this.publish(now)
   }
 
@@ -307,7 +314,7 @@ export class AppController {
       quietHoursActive: isQuietHoursActive(settings, new Date(now)),
       doNotDisturbActive: isDoNotDisturbActive(settings, now),
       userIdleSeconds: this.power.idleSeconds(),
-      mascotVisible: this.windows.mascot.isOnScreen(),
+      mascotVisible: this.windows.mascot.isOnScreen() || this.windows.pet.isOnScreen(),
       appVersion: app.getVersion()
     }
   }
@@ -492,6 +499,74 @@ export class AppController {
     }
     const t = createTranslator(this.settingsRepo.get().general.locale)
     this.windows.announce({ kind: 'greeting', message: t('mascot.hello'), emoji: '👋', animation: 'wave' })
+  }
+
+  /* ------------------------------------------------------------ 3D pet */
+
+  /**
+   * Every pet command must come from the pet's own renderer. The preload bridge
+   * is shared by all windows, so without this the dashboard (or anything that
+   * compromised it) could drive the pet window's click-through and position.
+   */
+  private fromPet(sender: WebContents, channel: string): boolean {
+    if (this.windows.pet.isSender(sender)) return true
+    log.warn('refused pet command from another window', { channel })
+    return false
+  }
+
+  setPetInteractive(sender: WebContents, interactive: boolean): void {
+    if (this.fromPet(sender, 'pet:setInteractive')) this.windows.pet.setInteractive(Boolean(interactive))
+  }
+
+  /** A click on the pet: acknowledge whatever it is holding up, else say hello. */
+  pokePet(sender: WebContents): void {
+    if (!this.fromPet(sender, 'pet:poke')) return
+    if (this.engine.acknowledgePending()) {
+      // The engine's completion path celebrates through the MascotPort.
+      void this.refreshStreak()
+      return
+    }
+    // Nothing pending: a pet that is still holding a bubble just drops it.
+    if (this.windows.pet.isAlerting()) {
+      this.windows.pet.dismiss(false)
+      return
+    }
+    const t = createTranslator(this.settingsRepo.get().general.locale)
+    const lines = ['mascot.hello', 'mascot.doingGreat', 'mascot.thanks']
+    this.windows.pet.poke(t(lines[Math.floor(Math.random() * lines.length)]!))
+  }
+
+  petDragStart(sender: WebContents): void {
+    if (this.fromPet(sender, 'pet:dragStart')) this.windows.pet.dragStart()
+  }
+
+  petDragEnd(sender: WebContents): void {
+    if (this.fromPet(sender, 'pet:dragEnd')) this.windows.pet.dragEnd()
+  }
+
+  showPetMenu(sender: WebContents): void {
+    if (!this.fromPet(sender, 'pet:contextMenu')) return
+    const window = this.windows.pet.get()
+    if (!window) return
+    const settings = this.settingsRepo.get()
+    const t = createTranslator(settings.general.locale)
+    Menu.buildFromTemplate([
+      { label: t('tray.open'), click: () => this.windows.navigate('dashboard') },
+      { type: 'separator' },
+      {
+        label: t('pet.menu.roam'),
+        type: 'checkbox',
+        checked: settings.pet.roaming,
+        click: () => void this.settingsRepo.patch({ pet: { roaming: !this.settingsRepo.get().pet.roaming } })
+      },
+      { label: t('pet.menu.settings'), click: () => this.windows.navigate('settings') },
+      { type: 'separator' },
+      { label: t('pet.menu.hide'), click: () => void this.settingsRepo.patch({ pet: { enabled: false } }) }
+    ]).popup({ window })
+  }
+
+  reportPetError(sender: WebContents, message: string): void {
+    if (this.fromPet(sender, 'pet:reportError')) log.error('pet renderer error', { message: String(message).slice(0, 500) })
   }
 
   previewSound(request: { soundId: SoundId; volume: number; customPath: string | null }): void {

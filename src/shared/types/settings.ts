@@ -150,6 +150,36 @@ export interface MascotSettings {
   sleepAfterIdleMinutes: number
 }
 
+/**
+ * The 3D desktop pet — a separate companion from the classic SVG mascot.
+ *
+ * The pet lives in its own compact window that roams the desktop; the classic
+ * mascot walks inside a fixed strip. Both read the same per-reminder
+ * `notifications.mascot` switch, so "let the companion deliver it" is one
+ * setting no matter which companion is on screen.
+ */
+export const PET_CHARACTERS = ['mochi', 'pip', 'bobo'] as const
+export type PetCharacterId = (typeof PET_CHARACTERS)[number]
+
+export interface PetSettings {
+  enabled: boolean
+  character: PetCharacterId
+  /** Wander between desktop positions on its own. Off → it stays where it was put. */
+  roaming: boolean
+  /** Character height in CSS pixels. */
+  size: number
+  /** Movement-speed multiplier, 1 = reference pace. */
+  speed: number
+  speechBubbles: boolean
+  /** Minutes of user inactivity before the pet curls up and sleeps. */
+  sleepAfterIdleMinutes: number
+  /**
+   * Last position the user dragged it to (top-left of the pet window, in DIP
+   * screen coordinates). `null` → bottom-right of the primary display.
+   */
+  position: { x: number; y: number } | null
+}
+
 export interface GeneralSettings {
   launchAtStartup: boolean
   startMinimized: boolean
@@ -197,7 +227,8 @@ export const SHORTCUT_ACTIONS = [
   'drinkWaterNow',
   'startEyeBreak',
   'toggleDoNotDisturb',
-  'toggleMascot'
+  'toggleMascot',
+  'togglePet'
 ] as const
 
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number]
@@ -213,5 +244,6 @@ export interface AppSettings {
   reminders: Record<string, ReminderSettings>
   focus: FocusSettings
   mascot: MascotSettings
+  pet: PetSettings
   shortcuts: ShortcutSettings
 }

@@ -48,6 +48,13 @@ export function registerHandlers(controller: AppController): IpcRouter {
   router.handle('mascot:poke', () => controller.pokeMascot())
   router.handle('mascot:retired', () => controller.reportMascotRetired())
 
+  router.handle('pet:setInteractive', ({ interactive }, event) => controller.setPetInteractive(event.sender, interactive))
+  router.handle('pet:poke', (_payload, event) => controller.pokePet(event.sender))
+  router.handle('pet:dragStart', (_payload, event) => controller.petDragStart(event.sender))
+  router.handle('pet:dragEnd', (_payload, event) => controller.petDragEnd(event.sender))
+  router.handle('pet:contextMenu', (_payload, event) => controller.showPetMenu(event.sender))
+  router.handle('pet:reportError', ({ message }, event) => controller.reportPetError(event.sender, message))
+
   router.handle('sound:preview', (request) => controller.previewSound(request))
   router.handle('sound:pickCustomFile', () => controller.pickCustomSound())
 

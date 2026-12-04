@@ -14,6 +14,14 @@ import type { IpcRouter } from './ipc/router'
 import { configureLogger, createLogger } from './util/logger'
 
 /**
+ * Optional isolated profile, for testing a build side by side with an installed
+ * Nudge without touching its data. Must run before the single-instance lock,
+ * which Chromium keys on the user-data directory.
+ */
+const userDataOverride = process.env['NUDGE_USER_DATA_DIR']
+if (userDataOverride) app.setPath('userData', userDataOverride)
+
+/**
  * Nudge is a tray app with global shortcuts and a single tray icon: a second
  * instance would double every reminder and fight over the same data files.
  * The lock must be requested before anything else touches disk.

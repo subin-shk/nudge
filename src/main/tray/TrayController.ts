@@ -37,6 +37,7 @@ export interface TrayActions {
   triggerReminder(kind: string): void
   setDoNotDisturb(enabled: boolean, forMinutes: number | null): void
   setMascotEnabled(enabled: boolean): void
+  setPetEnabled(enabled: boolean): void
   quit(): void
 }
 
@@ -119,6 +120,7 @@ export class TrayController {
       runtime.focus.mode,
       runtime.doNotDisturbActive,
       settings.mascot.enabled,
+      settings.pet.enabled,
       settings.general.locale,
       enabledKinds
     ].join('|')
@@ -191,6 +193,12 @@ export class TrayController {
               }))
             } as Electron.MenuItemConstructorOptions
           ]),
+      {
+        label: t('tray.pet'),
+        type: 'checkbox',
+        checked: settings.pet.enabled,
+        click: () => this.actions.setPetEnabled(!settings.pet.enabled)
+      },
       {
         label: t('tray.mascot'),
         type: 'checkbox',

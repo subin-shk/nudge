@@ -215,3 +215,48 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* desktop pet */
+
+.petCharacters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-2);
+}
+
+.petCharacter {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
+}
+
+.petCharacter:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.petCharacter:disabled {
+  cursor: default;
+}
+
+.petCharacterActive {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-subtle));
+}
+
+.petCharacterName {
+  font-weight: 650;
+}
+
+.petCharacterDesc {
+  font-size: var(--text-sm, 12px);
+  color: var(--text-muted);
+}

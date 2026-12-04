@@ -19,6 +19,7 @@ import type {
   AppSettings,
   DailyStats,
   MascotCommand,
+  PetCommand,
   RangeSummary,
   SoundId
 } from './types'
@@ -130,6 +131,19 @@ export interface IpcCommandMap {
    */
   'mascot:retired': { request: void; response: void }
 
+  /* 3D desktop pet — every pet:* command is refused unless it comes from the pet window. */
+  /** Pointer entered/left the character's hit area: toggle click-through. */
+  'pet:setInteractive': { request: { interactive: boolean }; response: void }
+  /** A click (not a drag). Acknowledges a pending reminder, else says hello. */
+  'pet:poke': { request: void; response: void }
+  /** The pointer moved past the drag threshold while pressed on the pet. */
+  'pet:dragStart': { request: void; response: void }
+  'pet:dragEnd': { request: void; response: void }
+  /** Right-click: show the pet's native context menu. */
+  'pet:contextMenu': { request: void; response: void }
+  /** The renderer hit an unrecoverable error (e.g. no WebGL); logged by main. */
+  'pet:reportError': { request: { message: string }; response: void }
+
   'sound:preview': { request: { soundId: SoundId; volume: number; customPath: string | null }; response: void }
   'sound:pickCustomFile': { request: void; response: { path: string | null } }
 
@@ -160,6 +174,8 @@ export interface IpcEventMap {
   'break:update': ActiveBreak | null
   /** Mascot window only. */
   'mascot:command': MascotCommand
+  /** Pet window only. */
+  'pet:command': PetCommand
   /** Audio host window only. */
   'sound:play': SoundRequest
   'update:status': UpdateStatus
@@ -176,6 +192,7 @@ export const IPC_EVENT_CHANNELS: IpcEventChannel[] = [
   'app:toast',
   'break:update',
   'mascot:command',
+  'pet:command',
   'sound:play',
   'update:status'
 ]
@@ -210,6 +227,12 @@ export const IPC_COMMAND_CHANNELS: IpcCommandChannel[] = [
   'mascot:setInteractive',
   'mascot:poke',
   'mascot:retired',
+  'pet:setInteractive',
+  'pet:poke',
+  'pet:dragStart',
+  'pet:dragEnd',
+  'pet:contextMenu',
+  'pet:reportError',
   'sound:preview',
   'sound:pickCustomFile',
   'window:minimize',

@@ -9,7 +9,7 @@
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 
-export type RendererEntry = 'index' | 'overlay' | 'mascot' | 'sound'
+export type RendererEntry = 'index' | 'overlay' | 'mascot' | 'pet' | 'sound'
 
 const DEV_SERVER = process.env['ELECTRON_RENDERER_URL']
 
