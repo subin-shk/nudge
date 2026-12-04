@@ -12,9 +12,12 @@
  *                   a small threshold; a quick press-release is a click.
  *   Feedback        Clicks and grabs react locally on the same frame; main is
  *                   told afterwards and owns what happens next.
+ *   Action bubbles  Hovering the pet pops up Feed / Dance / Pat / Play. They
+ *                   count as part of the pet for click-through, and fade out
+ *                   shortly after the pointer leaves both pet and bubbles.
  */
 
-import type { PetCommand } from '@shared/types'
+import { PET_ACTIONS, type PetAction, type PetCommand } from '@shared/types'
 import { PetStage } from './features/pet/PetStage'
 import './features/pet/pet.css'
 
@@ -22,10 +25,20 @@ import './features/pet/pet.css'
 const DRAG_THRESHOLD_PX = 6
 /** A press held longer than this without moving is not a click. */
 const CLICK_MAX_MS = 700
+/** How long the action bubbles linger after the pointer leaves. */
+const ACTIONS_LINGER_MS = 900
+
+const ACTION_EMOJI: Record<PetAction, string> = {
+  feed: '\u{1F356}',
+  dance: '\u{1F483}',
+  pat: '\u270B',
+  play: '\u{1F3BE}'
+}
 
 const api = window.nudge
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement
 const bubble = document.getElementById('pet-bubble') as HTMLDivElement
+const actions = document.getElementById('pet-actions') as HTMLDivElement
 
 function report(error: unknown): void {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -88,6 +101,84 @@ function onBubble(clientX: number, clientY: number): boolean {
   return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
 }
 
+/* ---------------------------------------------------- action bubbles */
+
+let actionsVisible = false
+let actionsTimer: ReturnType<typeof setTimeout> | null = null
+/** After choosing an action, stay hidden until the pointer leaves the pet. */
+let actionsSuppressed = false
+
+function buildActions(labels: Record<PetAction, string>): void {
+  actions.textContent = ''
+  for (const action of PET_ACTIONS) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'action'
+    button.dataset.action = action
+    button.setAttribute('aria-label', labels[action])
+    button.title = labels[action]
+    const icon = document.createElement('span')
+    icon.className = 'action-icon'
+    icon.textContent = ACTION_EMOJI[action]
+    const label = document.createElement('span')
+    label.className = 'action-label'
+    label.textContent = labels[action]
+    button.append(icon, label)
+    actions.append(button)
+  }
+}
+
+function placeActions(): void {
+  // Just above the head, never off the top of the window.
+  const headTop = stage?.headTop() ?? window.innerHeight - petSize
+  const top = Math.max(2, headTop - actions.offsetHeight - 4)
+  actions.style.top = `${Math.round(top)}px`
+}
+
+function showActions(): void {
+  if (actionsTimer) clearTimeout(actionsTimer)
+  actionsTimer = null
+  if (actionsVisible || actionsSuppressed || !actions.childElementCount) return
+  actionsVisible = true
+  actions.hidden = false
+  placeActions()
+  document.body.classList.add('actions-open')
+  requestAnimationFrame(() => actions.classList.add('visible'))
+}
+
+function hideActions(immediately = false): void {
+  if (actionsTimer) clearTimeout(actionsTimer)
+  actionsTimer = null
+  if (!actionsVisible) return
+  const hide = (): void => {
+    actionsTimer = null
+    actionsVisible = false
+    actions.classList.remove('visible')
+    document.body.classList.remove('actions-open')
+    setTimeout(() => {
+      if (!actionsVisible) actions.hidden = true
+    }, 200)
+  }
+  if (immediately) hide()
+  else actionsTimer = setTimeout(hide, ACTIONS_LINGER_MS)
+}
+
+function onActions(clientX: number, clientY: number): boolean {
+  if (!actionsVisible) return false
+  const rect = actions.getBoundingClientRect()
+  // A little slack, so moving from the pet up to the bubbles never falls in a gap.
+  return clientX >= rect.left - 6 && clientX <= rect.right + 6 && clientY >= rect.top - 6 && clientY <= rect.bottom + 10
+}
+
+actions.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]')
+  const action = button?.dataset.action as PetAction | undefined
+  if (!action || !(PET_ACTIONS as readonly string[]).includes(action)) return
+  actionsSuppressed = true
+  hideActions(true)
+  void api.pet.act(action)
+})
+
 /* ---------------------------------------------------------- commands */
 
 function handleCommand(command: PetCommand): void {
@@ -95,6 +186,7 @@ function handleCommand(command: PetCommand): void {
     case 'config':
       petSize = command.size
       stage?.configure(command)
+      buildActions(command.actionLabels)
       if (!command.speechBubbles) hideBubble()
       break
     case 'animate':
@@ -107,6 +199,8 @@ function handleCommand(command: PetCommand): void {
     case 'interactive':
       interactive = command.value
       canvas.classList.remove('grabbable')
+      // Main noticed the pointer left without us seeing it go.
+      if (!command.value) hideActions()
       break
   }
 }
@@ -127,19 +221,28 @@ function setInteractive(next: boolean): void {
 }
 
 function isOnPet(clientX: number, clientY: number): boolean {
-  return (stage?.hitTest(clientX, clientY) ?? false) || onBubble(clientX, clientY)
+  return (stage?.hitTest(clientX, clientY) ?? false) || onBubble(clientX, clientY) || onActions(clientX, clientY)
 }
 
 // `mousemove` (not pointermove) is what the OS forwards while click-through.
 window.addEventListener('mousemove', (event) => {
-  stage?.setPointer(event.clientX, event.clientY)
   if (press || dragging) return
-  setInteractive(isOnPet(event.clientX, event.clientY))
+  const onPet = isOnPet(event.clientX, event.clientY)
+  setInteractive(onPet)
+  if (onPet) {
+    showActions()
+  } else {
+    actionsSuppressed = false
+    hideActions()
+  }
 })
 
 document.addEventListener('mouseleave', () => {
-  stage?.setPointer(null, null)
-  if (!dragging && !press) setInteractive(false)
+  actionsSuppressed = false
+  if (!dragging && !press) {
+    setInteractive(false)
+    hideActions()
+  }
 })
 
 canvas.addEventListener('pointerdown', (event) => {
@@ -154,6 +257,7 @@ canvas.addEventListener('pointermove', (event) => {
   const travelled = Math.hypot(event.screenX - press.screenX, event.screenY - press.screenY)
   if (travelled < DRAG_THRESHOLD_PX) return
   dragging = true
+  hideActions(true)
   canvas.classList.add('grabbing')
   stage?.hold('dragged')
   void api.pet.dragStart()
@@ -201,6 +305,7 @@ window.addEventListener('contextmenu', (event) => {
 window.addEventListener('beforeunload', () => {
   unsubscribe()
   if (bubbleTimer) clearTimeout(bubbleTimer)
+  if (actionsTimer) clearTimeout(actionsTimer)
   if (dragging) void api.pet.dragEnd()
   if (interactive) void api.pet.setInteractive(false)
   stage?.dispose()

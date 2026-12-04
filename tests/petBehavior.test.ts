@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { PetAnimation } from '@shared/types'
 import {
+  ACTIVITIES,
   ALERT_HOLD_MS,
   PetBehavior,
   reactionFor,
@@ -65,7 +66,8 @@ const CONFIG: PetBehaviorConfig = {
   size: 130,
   speed: 1,
   hopBias: 0.2,
-  speechBubbles: true
+  speechBubbles: true,
+  follow: false
 }
 
 let world: FakeWorld
@@ -279,5 +281,110 @@ describe('PetBehavior — dragging', () => {
     behavior.dragStart()
     behavior.react('water', 'Time for water', '💧', now)
     expect(behavior.currentMode).toBe('dragging')
+  })
+})
+
+describe('PetBehavior — hover actions', () => {
+  it('plays each action, says its line, holds still, then goes back to idle', () => {
+    for (const [action, { animation, durationMs }] of Object.entries(ACTIVITIES)) {
+      const behavior = make()
+      world.bubbles = []
+      behavior.activity(action as keyof typeof ACTIVITIES, now, 'line')
+      expect(world.last).toBe(animation)
+      expect(world.bubbles).toContain('line')
+      run(behavior, Math.floor(durationMs / 1000) - 1)
+      expect(world.last).toBe(animation)
+      run(behavior, 2)
+      expect(behavior.currentMode).not.toBe('action')
+    }
+  })
+
+  it('stops a walk to do it', () => {
+    const behavior = make()
+    untilMoving(behavior)
+    const halts = world.halts
+    behavior.activity('dance', now)
+    expect(world.halts).toBe(halts + 1)
+    expect(world.last).toBe('dance')
+  })
+
+  it('wakes a sleeping pet', () => {
+    const behavior = make({ sleepAfterSeconds: 10 })
+    run(behavior, 20, 20)
+    expect(behavior.currentMode).toBe('sleeping')
+    behavior.activity('feed', now)
+    expect(world.last).toBe('eat')
+  })
+
+  it('is ignored mid-drag', () => {
+    const behavior = make()
+    behavior.dragStart()
+    behavior.activity('play', now)
+    expect(world.last).toBe('dragged')
+  })
+})
+
+describe('PetBehavior — following the pointer', () => {
+  it('never wanders on its own while following is on', () => {
+    const behavior = make({ follow: true })
+    run(behavior, 600)
+    expect(world.moves).toHaveLength(0)
+  })
+
+  it('chases when free and settles when it arrives', () => {
+    const behavior = make({ follow: true })
+    expect(behavior.canFollow()).toBe(true)
+    behavior.startFollow({ x: 1, y: 0 }, 'walk')
+    expect(behavior.isFollowing).toBe(true)
+    expect(world.last).toBe('walk')
+    // Retargeting mid-chase does not start a second chase.
+    expect(behavior.canFollow()).toBe(false)
+    behavior.followHeading({ x: -1, y: 0 }, 'hop')
+    expect(world.animations.at(-1)).toMatchObject({ animation: 'hop', heading: { x: -1, y: 0 } })
+    // The heartbeat never cuts a chase short.
+    run(behavior, 30)
+    expect(behavior.isFollowing).toBe(true)
+    behavior.arrived(now)
+    expect(behavior.currentMode).toBe('idle')
+  })
+
+  it('does not follow when off, while focusing, or with reduced motion', () => {
+    expect(make({ follow: false }).canFollow()).toBe(false)
+    expect(make({ follow: true, reducedMotion: true }).canFollow()).toBe(false)
+    const focusing = make({ follow: true })
+    focusing.setFocus(true, now)
+    expect(focusing.canFollow()).toBe(false)
+  })
+
+  it('leaves reminders and requested actions alone, but interrupts its own pastimes', () => {
+    const alerted = make({ follow: true })
+    alerted.react('water', 'Drink', '💧', now)
+    expect(alerted.canFollow()).toBe(false)
+
+    const busy = make({ follow: true })
+    busy.activity('pat', now)
+    expect(busy.canFollow()).toBe(false)
+
+    const pastime = make({ follow: true })
+    for (let guard = 0; guard < 300 && pastime.currentMode !== 'action'; guard++) run(pastime, 1)
+    expect(pastime.currentMode).toBe('action')
+    expect(pastime.canFollow()).toBe(true)
+  })
+
+  it('a reminder stops the chase', () => {
+    const behavior = make({ follow: true })
+    behavior.startFollow({ x: 1, y: 0 }, 'walk')
+    const halts = world.halts
+    behavior.react('water', 'Drink', '💧', now)
+    expect(world.halts).toBe(halts + 1)
+    expect(behavior.isFollowing).toBe(false)
+  })
+
+  it('stops chasing when following is switched off', () => {
+    const behavior = make({ follow: true })
+    behavior.startFollow({ x: 1, y: 0 }, 'walk')
+    behavior.configure({ ...CONFIG, follow: false }, now)
+    expect(behavior.isFollowing).toBe(false)
+    expect(behavior.currentMode).toBe('idle')
   })
 })

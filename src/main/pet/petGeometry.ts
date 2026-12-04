@@ -99,6 +99,29 @@ export function anchorPoint(position: Point, size: Size): Point {
   return { x: position.x + size.width / 2, y: position.y + size.height - 4 }
 }
 
+/**
+ * Where the pet stands to keep the mouse pointer company: just beside it, on
+ * the side it is coming from, with the pointer at about head height. Never
+ * under the pointer: the pet would swallow the click the user is about to make.
+ */
+export function followSpot(cursor: Point, current: Point, size: Size, characterSize: number, area: Rect): Point {
+  const feet = anchorPoint(current, size)
+  const side = cursor.x >= feet.x ? 1 : -1
+  const feetX = cursor.x - side * characterSize * 0.85
+  const feetY = cursor.y + characterSize * 0.55
+  return clampToArea({ x: feetX - size.width / 2, y: feetY + 4 - size.height }, size, area)
+}
+
+/**
+ * True when the pointer is already close enough that the pet need not move.
+ * Wider than the distance `followSpot` leaves, so a pet that has arrived does
+ * not set off again at the next twitch of the mouse.
+ */
+export function cursorIsNear(cursor: Point, current: Point, size: Size, characterSize: number): boolean {
+  const feet = anchorPoint(current, size)
+  return Math.hypot(cursor.x - feet.x, cursor.y - (feet.y - characterSize * 0.5)) < characterSize * 1.3
+}
+
 export type Random = () => number
 
 /**

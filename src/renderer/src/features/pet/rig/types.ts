@@ -2,18 +2,17 @@
  * The contract between the pet's *animation* and its *body*.
  *
  * `PetAnimator` turns "the pet is walking, facing right, calm" into a `PetPose`
- * every frame. A `PetRig` turns that pose into transforms on a model. Keeping
- * the two apart is what lets the procedural character be replaced by a rigged
- * GLB later without touching behaviour, input or the window:
+ * every frame; a `PetRig` turns that pose into transforms on a model. Keeping
+ * the two apart is what lets the character be replaced without touching
+ * behaviour, input or the window:
  *
- *   • ProceduralPetRig (today) maps each pose channel onto joints of a model
- *     built from primitives.
- *   • A GLB rig would implement the same interface — either by mapping pose
- *     channels onto named bones, or by ignoring most of the pose and
- *     cross-fading the `AnimationClip` named after `animation` with an
- *     `AnimationMixer`, using the pose only for gaze and facing.
+ *   • SpritePetRig (today) shows a drawing from the reference artwork per
+ *     state and moves it with the pose's lift, squash, tilt and facing.
+ *   • A GLB rig would implement the same interface, cross-fading the
+ *     `AnimationClip` named after `animation` with an `AnimationMixer` and
+ *     using the pose for facing and whole-body motion.
  *
- * Conventions (both rigs must follow them):
+ * Conventions (every rig must follow them):
  *   • `root` origin is at the centre of the feet, +Y up, facing +Z (camera).
  *   • Standing height is ~1 world unit; the stage scales the camera so 1 unit
  *     equals the user's chosen pet size in CSS pixels.
@@ -23,8 +22,6 @@ import type { Object3D } from 'three'
 import type { PetAnimation } from '@shared/types'
 
 export type EyeMode = 'open' | 'wide' | 'happy' | 'closed'
-export type MouthMode = 'smile' | 'open' | 'o' | 'flat'
-export type PropMode = 'none' | 'glass'
 
 /** One frame of body language. Angles in radians, distances in world units. */
 export interface PetPose {
@@ -32,61 +29,39 @@ export interface PetPose {
   lift: number
   /** Facing: 0 = towards the viewer, +π/2 = towards screen-right. */
   yaw: number
-  /** Whole-body roll (waddle) and pitch (stretch, lean). */
+  /** Whole-body roll (waddle, sway) and pitch (stretch). */
   roll: number
   pitch: number
-  /** Torso squash & stretch: 1 = neutral, <1 squashed, >1 stretched. */
+  /** Squash & stretch: 1 = neutral, <1 squashed, >1 stretched. */
   squash: number
-  /** Torso lean forward (+) / back (−) about the hips. */
+  /** Lean forward (+) / back (−). */
   lean: number
+  /** Glancing one way or the other (look around, dance turns). */
   headYaw: number
-  headPitch: number
   headRoll: number
-  /** Arm swing about the shoulder: negative raises the arm forward/up. */
-  armLeft: number
-  armRight: number
-  /** Arm spread away from the body (side raise). */
-  armLeftOut: number
-  armRightOut: number
-  /** Leg swing about the hip. */
-  legLeft: number
-  legRight: number
-  /** Tail side-to-side and how far it curls up. */
-  tailSway: number
-  tailCurl: number
-  /** Ear twitch. */
-  earLeft: number
-  earRight: number
-  /** 0 = eyes fully open, 1 = fully shut (blink / drowsy lids). */
+  /** Walk cycle, −1..1: positive while the left foot is up. */
+  step: number
+  /** 0 = eyes fully open, 1 = fully shut (blink). */
   lid: number
-  /** Gaze offset, −1..1 on each axis. */
-  lookX: number
-  lookY: number
   eyes: EyeMode
-  mouth: MouthMode
-  prop: PropMode
 }
 
 export interface PetRig {
   readonly root: Object3D
-  /** A point just above the head, for effects (Zzz, sparkles) and the bubble. */
+  /** A point just above the head, for effects (Zzz, sparkles) and props. */
   readonly headAnchor: Object3D
-  /** Distinct gait: the penguin waddles, the capybara plods. */
   readonly traits: PetTraits
   update(pose: PetPose, animation: PetAnimation, dt: number): void
   /** Release every GPU resource the rig created. */
   dispose(): void
 }
 
+/** Distinct gait: the penguin waddles quickly, the capybara plods. */
 export interface PetTraits {
   /** Walk-cycle frequency multiplier. */
   cadence: number
-  /** Extra side-to-side roll while walking (penguin waddle). */
+  /** Extra side-to-side roll while walking. */
   waddle: number
-  /** Resting eyelid — the capybara is permanently content. */
-  restingLid: number
-  /** Has a tail worth swishing. */
-  tail: boolean
 }
 
 export function neutralPose(): PetPose {
@@ -98,23 +73,9 @@ export function neutralPose(): PetPose {
     squash: 1,
     lean: 0,
     headYaw: 0,
-    headPitch: 0,
     headRoll: 0,
-    armLeft: 0,
-    armRight: 0,
-    armLeftOut: 0,
-    armRightOut: 0,
-    legLeft: 0,
-    legRight: 0,
-    tailSway: 0,
-    tailCurl: 0.5,
-    earLeft: 0,
-    earRight: 0,
+    step: 0,
     lid: 0,
-    lookX: 0,
-    lookY: 0,
-    eyes: 'open',
-    mouth: 'smile',
-    prop: 'none'
+    eyes: 'open'
   }
 }

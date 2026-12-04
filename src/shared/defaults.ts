@@ -108,6 +108,7 @@ export function createDefaultSettings(): AppSettings {
       enabled: true,
       character: 'mochi',
       roaming: true,
+      followCursor: true,
       size: 130,
       speed: 1,
       speechBubbles: true,

@@ -166,6 +166,8 @@ export interface PetSettings {
   character: PetCharacterId
   /** Wander between desktop positions on its own. Off → it stays where it was put. */
   roaming: boolean
+  /** Walk over to wherever the mouse pointer is and keep it company. Takes precedence over roaming. */
+  followCursor: boolean
   /** Character height in CSS pixels. */
   size: number
   /** Movement-speed multiplier, 1 = reference pace. */

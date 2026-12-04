@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest'
 import {
   anchorPoint,
   clampToArea,
+  cursorIsNear,
   defaultPosition,
   displayForPoint,
   EDGE_MARGIN,
+  followSpot,
   petWindowSize,
   pickRoamTarget,
   planTravel,
@@ -186,5 +188,40 @@ describe('planTravel / travelProgress', () => {
 
   it('handles trips shorter than two ramps', () => {
     expect(travelProgress(100, 200)).toBeCloseTo(0.5, 5)
+  })
+})
+
+describe('following the pointer', () => {
+  const size = petWindowSize(130)
+  const start = { x: 200, y: AREA.height - size.height }
+
+  it('stands beside the pointer, on the side it comes from, never under it', () => {
+    const cursor = { x: 1200, y: 500 }
+    const spot = followSpot(cursor, start, size, 130, AREA)
+    const feet = anchorPoint(spot, size)
+    expect(feet.x).toBeLessThan(cursor.x)
+    expect(cursor.x - feet.x).toBeGreaterThan(80)
+    // Arriving there counts as near, so it does not set off again.
+    expect(cursorIsNear(cursor, spot, size, 130)).toBe(true)
+
+    const fromRight = followSpot({ x: 100, y: 500 }, { x: 1500, y: 500 }, size, 130, AREA)
+    expect(anchorPoint(fromRight, size).x).toBeGreaterThan(100)
+  })
+
+  it('stays on screen when the pointer is at an edge', () => {
+    for (const cursor of [
+      { x: 0, y: 0 },
+      { x: AREA.width, y: AREA.height },
+      { x: AREA.width / 2, y: AREA.height + 40 }
+    ]) {
+      const spot = followSpot(cursor, start, size, 130, AREA)
+      expect(clampToArea(spot, size, AREA)).toEqual(spot)
+    }
+  })
+
+  it('does not move for a pointer already close by', () => {
+    const feet = anchorPoint(start, size)
+    expect(cursorIsNear({ x: feet.x + 60, y: feet.y - 80 }, start, size, 130)).toBe(true)
+    expect(cursorIsNear({ x: feet.x + 600, y: feet.y - 80 }, start, size, 130)).toBe(false)
   })
 })

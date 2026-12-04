@@ -52,6 +52,7 @@ export function registerHandlers(controller: AppController): IpcRouter {
   router.handle('pet:poke', (_payload, event) => controller.pokePet(event.sender))
   router.handle('pet:dragStart', (_payload, event) => controller.petDragStart(event.sender))
   router.handle('pet:dragEnd', (_payload, event) => controller.petDragEnd(event.sender))
+  router.handle('pet:action', ({ action }, event) => controller.petAction(event.sender, action))
   router.handle('pet:contextMenu', (_payload, event) => controller.showPetMenu(event.sender))
   router.handle('pet:reportError', ({ message }, event) => controller.reportPetError(event.sender, message))
 

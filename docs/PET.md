@@ -14,9 +14,10 @@ AppController.tick (existing 1 Hz heartbeat)
        └─ PetWindow ──implements──▶ PetEnvironment / PetActuator
             └─ PetBehavior  (pure, unit-tested)      pet.ts      input, bubble, IPC
                  decides: idle / walk / sit / …      PetStage    renderer, camera, loop, hit-test
-            moves the window (only while walking)    PetAnimator state → PetPose, blink, gaze
-            ── 'pet:command' (state changes only) ─▶ PetRig      pose → model (procedural today)
-            ◀─ pet:setInteractive / poke / drag* ──  PetEffects  Zzz, !, hearts, sparkles
+            moves the window (only while walking)    PetAnimator state → PetPose, blinks
+            ── 'pet:command' (state changes only) ─▶ PetRig      pose → drawing (SpritePetRig)
+            ◀─ pet:setInteractive / poke / drag* ──  PetEffects  Zzz, !, hearts, ♪
+            ◀─ pet:action ───────────────────────── PetProps    snack, toy, patting hand
 ```
 
 | File | Role |
@@ -59,6 +60,56 @@ The pet sits behind the existing `MascotPort`. It never schedules anything:
 | Click while a reminder is pending | acknowledges it, same as the classic mascot |
 
 Per-reminder "Let the mascot deliver it" applies to the pet too.
+
+## Hover actions
+
+Hovering the pet pops up four action bubbles above its head. They count as part
+of the pet for click-through, and fade about 0.9 s after the pointer leaves
+both the pet and the bubbles. The speech bubble steps aside while they are up.
+Clicking one sends `pet:action`; main checks it against `PET_ACTIONS`, holds the
+pet still for the action (`ACTIVITIES` in `PetBehavior.ts`), and has the pet say
+a line for its character.
+
+| Action | Animation | Props (`PetProps.ts`) |
+|---|---|---|
+| Feed | `eat`: lean in, three bites, chewing, hearts | fish (Mochi, Pip) / watermelon (Bobo), losing a bite each time |
+| Dance | `dance`: bounce, sway, turn every two beats, ♪ notes | none |
+| Pat | `pat`: squash under each pat, contented eyes, hearts | a palm-down hand (✋ if the emoji font lacks 🫳) |
+| Play | `play`: watches the toy and pounces as it rolls past | cotton ball (Mochi), snowball (Pip), mandarin (Bobo) |
+
+`activityTiming.ts` holds the timing the animator and the props share, so
+pounces meet the ball and squashes meet the hand.
+
+## Following the pointer
+
+With **Follow the mouse** on (Settings, or the pet's right-click menu; on by
+default), the pet walks over to the pointer and stands beside it, never under
+it, so it does not swallow your clicks. It replaces roaming while on.
+
+- `PetWindow` polls the cursor every 120 ms. That is one OS call, and only
+  while following is enabled.
+- When the cursor is more than about 1.3 pet heights away and
+  `PetBehavior.canFollow()` allows it, a 60 Hz chase retargets to the cursor
+  every frame. It ramps up from a standstill and slows into the last few
+  pixels. Far behind, the pet breaks into hops; Pip always hops.
+- The renderer hears only about changes of facing or gait.
+- It does not chase:
+  - while a reminder is pending, during a drag, or during an action the user
+    asked for;
+  - during a focus session (it stays calm) or with reduced motion;
+  - while the pointer is on the pet.
+- The pet's own pastimes (sit, look around, stretch, wave) are interrupted.
+- The target is clamped to the work area of the display the cursor is on, so
+  the pet crosses monitors with the pointer.
+
+## Walking without a walking drawing
+
+Mochi has a walking drawing. Pip and Bobo are drawn in one pose, so
+`SpritePetRig` makes them toddle. The quad is subdivided, and while walking
+the body rocks onto one foot, pivoting on it. The bottom of the drawing under
+the other foot lifts and swings toward the direction of travel. A real walking
+drawing for either character would replace this: add it to the frames and map
+`walk` to it, as Mochi's are.
 
 ## Replacing the character with a GLB
 

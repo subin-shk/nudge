@@ -225,7 +225,7 @@ export class WindowManager {
     // `pet.position` is written *by* the pet when it is dropped; echoing it back
     // would only re-place the window where it already is.
     const petChanged = changedPaths.some((path) => path.startsWith('pet.') && !path.startsWith('pet.position') && path !== 'pet.enabled')
-    if (petChanged || touched('general.reducedMotion')) this.pet.applySettings()
+    if (petChanged || touched('general.reducedMotion') || touched('general.locale')) this.pet.applySettings()
     // Cleared from Settings ("move back to the corner").
     if (touched('pet.position') && this.getSettings().pet.position === null) this.pet.resetPosition()
   }

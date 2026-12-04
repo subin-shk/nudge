@@ -19,6 +19,7 @@ import type {
   AppSettings,
   DailyStats,
   MascotCommand,
+  PetAction,
   PetCommand,
   RangeSummary,
   SoundId
@@ -139,6 +140,8 @@ export interface IpcCommandMap {
   /** The pointer moved past the drag threshold while pressed on the pet. */
   'pet:dragStart': { request: void; response: void }
   'pet:dragEnd': { request: void; response: void }
+  /** A hover action bubble was clicked: feed, dance, pat or play. */
+  'pet:action': { request: { action: PetAction }; response: void }
   /** Right-click: show the pet's native context menu. */
   'pet:contextMenu': { request: void; response: void }
   /** The renderer hit an unrecoverable error (e.g. no WebGL); logged by main. */
@@ -232,6 +235,7 @@ export const IPC_COMMAND_CHANNELS: IpcCommandChannel[] = [
   'pet:dragStart',
   'pet:dragEnd',
   'pet:contextMenu',
+  'pet:action',
   'pet:reportError',
   'sound:preview',
   'sound:pickCustomFile',

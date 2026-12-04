@@ -57,6 +57,15 @@ export function PetSettingsSection(): JSX.Element {
         <Switch label={t('settings.pet.roaming')} checked={pet.roaming} disabled={off} onChange={(roaming) => void patch({ pet: { roaming } })} />
       </Field>
 
+      <Field label={t('settings.pet.follow')} hint={t('settings.pet.follow.desc')} disabled={off}>
+        <Switch
+          label={t('settings.pet.follow')}
+          checked={pet.followCursor}
+          disabled={off}
+          onChange={(followCursor) => void patch({ pet: { followCursor } })}
+        />
+      </Field>
+
       <Field label={t('settings.pet.size')} disabled={off}>
         <Slider
           label={t('settings.pet.size')}
@@ -70,14 +79,14 @@ export function PetSettingsSection(): JSX.Element {
         />
       </Field>
 
-      <Field label={t('settings.pet.speed')} disabled={off || !pet.roaming}>
+      <Field label={t('settings.pet.speed')} disabled={off || !(pet.roaming || pet.followCursor)}>
         <Slider
           label={t('settings.pet.speed')}
           value={pet.speed}
           min={LIMITS.petSpeed.min}
           max={LIMITS.petSpeed.max}
           step={LIMITS.petSpeed.step}
-          disabled={off || !pet.roaming}
+          disabled={off || !(pet.roaming || pet.followCursor)}
           onChange={(speed) => void patch({ pet: { speed } })}
           format={(value) => `${value.toFixed(1)}×`}
         />

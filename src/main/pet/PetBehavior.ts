@@ -28,9 +28,13 @@
  *   ┌───────┐  user back  ┌──────┐       drag     ─▶ dragged ─▶ happy ─▶ idle
  *   │ sleep │────────────▶│ wake │
  *   └───────┘             └──────┘
+ *
+ * Following the pointer (when enabled) replaces wandering: the window watches
+ * the cursor and, when it is far away and `canFollow()` says the pet is free,
+ * starts a chase (`startFollow`) that ends in `arrived` like any trip.
  */
 
-import type { PetAnimation } from '@shared/types'
+import type { PetAction, PetAnimation } from '@shared/types'
 import {
   pickRoamTarget,
   planTravel,
@@ -69,6 +73,8 @@ export interface PetBehaviorConfig {
   /** 0..1 — how often a trip is hopped rather than walked (the penguin hops). */
   hopBias: number
   speechBubbles: boolean
+  /** Follow the mouse pointer (the window drives the chase; the brain says when). */
+  follow: boolean
 }
 
 export type PetMode = 'idle' | 'action' | 'moving' | 'alert' | 'sleeping' | 'dragging'
@@ -83,6 +89,14 @@ const CALM_DELAY_MS: [number, number] = [8_000, 16_000]
 const WAKE_IDLE_SECONDS = 3
 
 type ActionChoice = 'walk' | 'lookAround' | 'sit' | 'stretch' | 'wave' | 'idle'
+
+/** What each hover action looks like, and for how long it holds the pet still. */
+export const ACTIVITIES: Record<PetAction, { animation: PetAnimation; durationMs: number }> = {
+  feed: { animation: 'eat', durationMs: 4300 },
+  dance: { animation: 'dance', durationMs: 4200 },
+  pat: { animation: 'pat', durationMs: 3000 },
+  play: { animation: 'play', durationMs: 6000 }
+}
 
 /** Map a reminder kind to the reaction that reads as that reminder. */
 export function reactionFor(kind: string): PetAnimation {
@@ -110,6 +124,10 @@ export class PetBehavior {
   private focusActive = false
   private lastIdleSeconds = 0
   private started = false
+  /** The current move is a chase after the pointer, not a roam trip. */
+  private following = false
+  /** The current timed action is a pastime the pet chose itself, so the pointer may interrupt it. */
+  private interruptible = false
 
   constructor(
     private readonly env: PetEnvironment,
@@ -132,6 +150,39 @@ export class PetBehavior {
     return this.focusActive
   }
 
+  get isFollowing(): boolean {
+    return this.mode === 'moving' && this.following
+  }
+
+  /**
+   * May the pet set off after the pointer now? Only when it is free: not
+   * delivering a reminder, being dragged, doing something the user asked for,
+   * asleep, or keeping still for a focus session.
+   */
+  canFollow(): boolean {
+    if (!this.started || !this.config.follow || this.config.reducedMotion || this.focusActive) return false
+    if (this.mode === 'idle') return true
+    if (this.mode === 'action') return this.interruptible
+    return this.mode === 'moving' && !this.following
+  }
+
+  /** The window has started chasing the pointer. */
+  startFollow(heading: Point | null, gait: Gait): void {
+    if (!this.canFollow()) return
+    if (this.mode === 'moving') this.actuator.halt()
+    this.mode = 'moving'
+    this.following = true
+    // No safety deadline: the window drives the chase and ends it with `arrived`.
+    this.until = Number.POSITIVE_INFINITY
+    this.play(gait, heading)
+  }
+
+  /** Mid-chase change of direction or gait. */
+  followHeading(heading: Point | null, gait: Gait): void {
+    if (!this.isFollowing) return
+    this.play(gait, heading)
+  }
+
   /* ------------------------------------------------------------- lifecycle */
 
   start(now: number): void {
@@ -140,7 +191,7 @@ export class PetBehavior {
   }
 
   configure(config: PetBehaviorConfig, now: number): void {
-    const roamingTurnedOff = this.config.roaming && !config.roaming
+    const roamingTurnedOff = (this.following ? !config.follow : this.config.roaming && !config.roaming)
     const motionReduced = !this.config.reducedMotion && config.reducedMotion
     this.config = config
     if ((roamingTurnedOff || motionReduced) && this.mode === 'moving') {
@@ -180,6 +231,8 @@ export class PetBehavior {
   /** The window finished the trip it was sent on. */
   arrived(now: number): void {
     if (this.mode !== 'moving') return
+    // Reached the pointer: keep it company for a moment before doing anything else.
+    if (this.following) this.nextDecisionAt = Math.max(this.nextDecisionAt, now + this.delay(NORMAL_DELAY_MS))
     this.toIdle(now, this.delay(this.focusActive ? CALM_DELAY_MS : NORMAL_DELAY_MS))
   }
 
@@ -203,6 +256,7 @@ export class PetBehavior {
     if (this.mode === 'dragging') return
     if (this.mode === 'moving') this.actuator.halt()
     this.mode = 'alert'
+    this.following = false
     this.until = now + ALERT_HOLD_MS
     this.play(reactionFor(kind))
     if (this.config.speechBubbles) this.actuator.bubble(message, emoji, ALERT_HOLD_MS)
@@ -237,9 +291,24 @@ export class PetBehavior {
     if (message && this.config.speechBubbles) this.actuator.bubble(message, undefined, 3500)
   }
 
+  /**
+   * The user chose a hover action. It wakes a sleeping pet, stops a walk, and
+   * takes precedence over a pending reminder's pose (the reminder itself stays
+   * pending in the engine; only the pose changes).
+   */
+  activity(action: PetAction, now: number, message?: string): void {
+    if (this.mode === 'dragging') return
+    const activity = ACTIVITIES[action]
+    if (!activity) return
+    if (this.mode === 'moving') this.actuator.halt()
+    this.startAction(activity.animation, now, activity.durationMs)
+    if (message && this.config.speechBubbles) this.actuator.bubble(message, undefined, activity.durationMs)
+  }
+
   dragStart(): void {
     if (this.mode === 'moving') this.actuator.halt()
     this.mode = 'dragging'
+    this.following = false
     this.play('dragged')
   }
 
@@ -257,8 +326,10 @@ export class PetBehavior {
     this.actuator.animate(animation, heading, this.focusActive)
   }
 
-  private startAction(animation: PetAnimation, now: number, durationMs: number): void {
+  private startAction(animation: PetAnimation, now: number, durationMs: number, interruptible = false): void {
     this.mode = 'action'
+    this.following = false
+    this.interruptible = interruptible
     this.until = now + durationMs
     this.nextDecisionAt = this.until + this.delay(NORMAL_DELAY_MS)
     this.play(animation)
@@ -266,6 +337,7 @@ export class PetBehavior {
 
   private toIdle(now: number, delayMs: number): void {
     this.mode = 'idle'
+    this.following = false
     // Keep a later decision time if one was set on purpose (the post-drop grace).
     this.nextDecisionAt = Math.max(now + delayMs, this.nextDecisionAt)
     this.play(this.focusActive ? 'sit' : 'idle')
@@ -275,6 +347,7 @@ export class PetBehavior {
     if (this.mode === 'moving') this.actuator.halt()
     this.actuator.bubble(null, undefined, 0)
     this.mode = 'sleeping'
+    this.following = false
     this.play('sleep')
   }
 
@@ -287,7 +360,8 @@ export class PetBehavior {
   }
 
   private canRoam(): boolean {
-    return this.config.roaming && !this.config.reducedMotion && !this.focusActive
+    // Following replaces wandering: a pet keeping you company does not wander off.
+    return this.config.roaming && !this.config.follow && !this.config.reducedMotion && !this.focusActive
   }
 
   private choose(): ActionChoice {
@@ -323,16 +397,16 @@ export class PetBehavior {
         this.travel(now)
         return
       case 'lookAround':
-        this.startAction('lookAround', now, 3200)
+        this.startAction('lookAround', now, 3200, true)
         return
       case 'sit':
-        this.startAction('sit', now, Math.round(6000 + this.random() * 8000))
+        this.startAction('sit', now, Math.round(6000 + this.random() * 8000), true)
         return
       case 'stretch':
-        this.startAction('stretch', now, 2600)
+        this.startAction('stretch', now, 2600, true)
         return
       case 'wave':
-        this.startAction('wave', now, 2000)
+        this.startAction('wave', now, 2000, true)
         return
       default:
         this.toIdle(now, this.delay(this.focusActive ? CALM_DELAY_MS : NORMAL_DELAY_MS))

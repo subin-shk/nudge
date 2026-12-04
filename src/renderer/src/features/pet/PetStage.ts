@@ -1,6 +1,6 @@
 /**
- * The pet's Three.js stage: renderer, camera, lights, contact shadow, the frame
- * loop, and screen-space hit-testing.
+ * The pet's Three.js stage: renderer, camera, contact shadow, the frame loop,
+ * and screen-space hit-testing.
  *
  * Transparency: the WebGL canvas clears to fully transparent (alpha 0) and the
  * window itself is transparent, so only the character and its soft shadow ever
@@ -10,7 +10,7 @@
  * chosen pet size in CSS pixels at the pet's feet, with the feet near the bottom
  * edge of the window and the headroom above left for the speech bubble.
  *
- * Budget: a few thousand triangles, no shadow maps (a gradient blob does the
+ * Budget: a handful of unlit quads, no shadow maps (a gradient blob does the
  * job), pixel ratio capped at 2, and ~24 fps while the pet is asleep or sitting
  * still. The loop stops entirely while the document is hidden.
  */
@@ -19,8 +19,6 @@ import {
   ACESFilmicToneMapping,
   Box3,
   CanvasTexture,
-  DirectionalLight,
-  HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -33,11 +31,12 @@ import {
 import type { PetAnimation, PetCommand } from '@shared/types'
 import { PetAnimator } from './PetAnimator'
 import { PetEffects } from './PetEffects'
-import { ProceduralPetRig, type PetSpecies } from './rig/ProceduralPetRig'
+import { PetProps } from './PetProps'
+import { SpritePetRig, type PetSpecies } from './rig/SpritePetRig'
 import type { PetRig } from './rig/types'
 
 const FOV_DEGREES = 22
-/** Slight top-down view: reads as 3D and makes the ground shadow visible. */
+/** Slight top-down view: makes the ground shadow visible. */
 const CAMERA_PITCH = 0.16
 /** World units visible below the feet (room for the shadow and hop squash). */
 const FOOT_MARGIN = 0.07
@@ -74,6 +73,7 @@ export class PetStage {
   private readonly camera = new PerspectiveCamera(FOV_DEGREES, 1, 0.1, 50)
   private readonly animator: PetAnimator
   private readonly effects: PetEffects
+  private readonly props: PetProps
   private readonly shadow: Mesh<PlaneGeometry, MeshBasicMaterial>
   private rig: PetRig
   private species: PetSpecies = 'mochi'
@@ -126,14 +126,6 @@ export class PetStage {
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.08
 
-    this.scene.add(new HemisphereLight('#fff6ee', '#cdbcff', 1.5))
-    const key = new DirectionalLight('#fff1de', 2.1)
-    key.position.set(-1.6, 2.6, 3)
-    const rim = new DirectionalLight('#d6e4ff', 1.4)
-    rim.position.set(2.2, 1.6, -2.6)
-    const fill = new DirectionalLight('#ffe6f0', 0.55)
-    fill.position.set(2, 0.4, 2)
-    this.scene.add(key, rim, fill)
 
     this.shadow = new Mesh(
       new PlaneGeometry(1, 1),
@@ -144,11 +136,15 @@ export class PetStage {
     this.shadow.scale.set(0.8, 0.55, 1)
     this.scene.add(this.shadow)
 
-    this.rig = new ProceduralPetRig(this.species)
+    this.rig = new SpritePetRig(this.species)
     this.scene.add(this.rig.root)
     this.animator = new PetAnimator(this.rig.traits)
     this.effects = new PetEffects(this.scene)
-    this.animator.onChange((animation) => this.effects.enter(animation, this.rig.headAnchor, this.reducedMotion))
+    this.props = new PetProps(this.scene)
+    this.animator.onChange((animation) => {
+      this.effects.enter(animation, this.rig.headAnchor, this.reducedMotion)
+      this.props.enter(animation, this.now())
+    })
 
     canvas.addEventListener('webglcontextlost', this.onContextLost)
     canvas.addEventListener('webglcontextrestored', this.onContextRestored)
@@ -173,8 +169,9 @@ export class PetStage {
   private swapRig(species: PetSpecies): void {
     this.rig.dispose()
     this.effects.clear()
+    this.props.setSpecies(species)
     this.species = species
-    this.rig = new ProceduralPetRig(species)
+    this.rig = new SpritePetRig(species)
     this.scene.add(this.rig.root)
     this.animator.setTraits(this.rig.traits)
   }
@@ -194,18 +191,6 @@ export class PetStage {
 
   release(): void {
     this.animator.release(this.now())
-  }
-
-  /** Pointer in client px, or null when it left. Drives the eyes. */
-  setPointer(clientX: number | null, clientY: number | null): void {
-    if (clientX === null || clientY === null) {
-      this.animator.setPointer(null, this.now())
-      return
-    }
-    const head = this.projectedHead()
-    if (!head) return
-    const reach = this.size * 0.9
-    this.animator.setPointer({ x: (clientX - head.x) / reach, y: (head.y - clientY) / reach }, this.now())
   }
 
   /* ------------------------------------------------------------- layout */
@@ -260,6 +245,7 @@ export class PetStage {
     const pose = this.animator.update(now, step)
     this.rig.update(pose, this.animator.current(now), step)
     this.effects.update(step, this.rig.headAnchor)
+    this.props.update(now, this.rig.headAnchor, this.reducedMotion)
 
     // The shadow shrinks and fades as the pet leaves the ground.
     const lift = Math.max(0, pose.lift)
@@ -272,17 +258,6 @@ export class PetStage {
   }
 
   /* ----------------------------------------------------------- hit test */
-
-  private projectedHead(): { x: number; y: number } | null {
-    const anchor = this.rig.headAnchor
-    anchor.getWorldPosition(this.corner)
-    this.corner.y -= 0.22
-    this.corner.project(this.camera)
-    return {
-      x: ((this.corner.x + 1) / 2) * window.innerWidth,
-      y: ((1 - this.corner.y) / 2) * window.innerHeight
-    }
-  }
 
   /** Screen-space bounds of the character, recomputed at most once a frame. */
   characterRect(): ScreenRect | null {
@@ -337,6 +312,7 @@ export class PetStage {
     window.removeEventListener('resize', this.onResize)
     document.removeEventListener('visibilitychange', this.onVisibility)
     this.effects.dispose()
+    this.props.dispose()
     this.rig.dispose()
     this.shadow.geometry.dispose()
     this.shadow.material.map?.dispose()

@@ -31,18 +31,23 @@
 
 import { BrowserWindow, screen } from 'electron'
 import type { WebContents } from 'electron'
-import type { AppSettings, PetAnimation, PetCommand } from '@shared/types'
+import type { AppSettings, PetAction, PetAnimation, PetCommand } from '@shared/types'
+import { PET_ACTIONS } from '@shared/types'
+import { createTranslator } from '@shared/i18n'
 import { createLogger } from '../util/logger'
 import { loadRendererEntry, preloadPath } from './rendererEntry'
-import { PetBehavior, type PetActuator, type PetBehaviorConfig, type PetEnvironment } from '../pet/PetBehavior'
+import { PetBehavior, type Gait, type PetActuator, type PetBehaviorConfig, type PetEnvironment } from '../pet/PetBehavior'
 import {
   anchorPoint,
   clampToArea,
+  cursorIsNear,
   defaultPosition,
   displayForPoint,
+  followSpot,
   lerpPoint,
   petWindowSize,
   travelProgress,
+  walkSpeed,
   type Point,
   type Rect,
   type Size
@@ -56,8 +61,23 @@ const MOTION_FRAME_MS = 16
 const DRAG_TIMEOUT_MS = 60_000
 /** While interactive, how often to confirm the pointer is still over the window. */
 const HOVER_GUARD_MS = 250
+/** How often to look where the pointer is, when following it. Cheap: one OS call. */
+const FOLLOW_WATCH_MS = 120
+/** Chasing is brisker than wandering: the pet hurries to catch up. */
+const FOLLOW_SPEED_FACTOR = 2.2
+/** Far behind (in character heights): break into hops to catch up; back to a walk when this close. */
+const FOLLOW_HOP_FROM = 4
+const FOLLOW_HOP_UNTIL = 2
+/** Time to reach full chase speed. */
+const FOLLOW_RAMP_MS = 250
 /** Restart a crashed renderer at most this many times per session. */
 const MAX_RENDERER_RESTARTS = 3
+
+function actionLabels(t: (key: string) => string): Record<PetAction, string> {
+  const labels = {} as Record<PetAction, string>
+  for (const action of PET_ACTIONS) labels[action] = t(`pet.action.${action}`)
+  return labels
+}
 
 export interface PetWindowHooks {
   /** The user dropped the pet somewhere: persist it. */
@@ -70,6 +90,15 @@ interface Motion {
   startedAt: number
   durationMs: number
   timer: ReturnType<typeof setInterval>
+}
+
+interface Chase {
+  timer: ReturnType<typeof setInterval>
+  startedAt: number
+  lastFrameAt: number
+  gait: Gait
+  /** Last reported facing: −1 left, 1 right. */
+  side: number
 }
 
 interface Drag {
@@ -85,6 +114,8 @@ export class PetWindow implements PetEnvironment, PetActuator {
   private positionNow: Point = { x: 0, y: 0 }
   private size: Size = petWindowSize(130)
   private motion: Motion | null = null
+  private chase: Chase | null = null
+  private followWatch: ReturnType<typeof setInterval> | null = null
   private drag: Drag | null = null
   private interactive = false
   private hoverGuard: ReturnType<typeof setInterval> | null = null
@@ -172,8 +203,10 @@ export class PetWindow implements PetEnvironment, PetActuator {
     // Fires on first load *and* on any reload, so a restarted renderer is
     // brought straight back to the current pose.
     window.webContents.on('did-finish-load', () => {
-      this.pushConfig()
-      if (this.lastAnimate) this.send(this.lastAnimate)
+      // `isLoading()` can still report true while this event is dispatched, so
+      // these first commands bypass the loading guard in `send`.
+      this.pushConfig(true)
+      if (this.lastAnimate) this.send(this.lastAnimate, true)
     })
 
     window.webContents.on('render-process-gone', (_event, details) => {
@@ -197,6 +230,7 @@ export class PetWindow implements PetEnvironment, PetActuator {
     this.behavior = new PetBehavior(this, this, this.behaviorConfig())
     this.behavior.setFocus(this.focusActive, Date.now())
     this.behavior.start(Date.now())
+    this.syncFollowWatch()
 
     loadRendererEntry(window, 'pet').catch((error: unknown) => log.error('pet renderer failed to load', error))
     log.info('created', { ...this.positionNow, ...this.size })
@@ -215,8 +249,9 @@ export class PetWindow implements PetEnvironment, PetActuator {
   }
 
   private stopLoops(): void {
-    if (this.motion) clearInterval(this.motion.timer)
-    this.motion = null
+    this.halt()
+    if (this.followWatch) clearInterval(this.followWatch)
+    this.followWatch = null
     if (this.drag) clearInterval(this.drag.timer)
     this.drag = null
     if (this.hoverGuard) clearInterval(this.hoverGuard)
@@ -311,9 +346,116 @@ export class PetWindow implements PetEnvironment, PetActuator {
   }
 
   halt(): void {
-    if (!this.motion) return
-    clearInterval(this.motion.timer)
+    if (this.motion) clearInterval(this.motion.timer)
     this.motion = null
+    if (this.chase) clearInterval(this.chase.timer)
+    this.chase = null
+  }
+
+  /* ------------------------------------------------------- follow pointer */
+
+  /** Run the cursor watcher only while following is switched on. */
+  private syncFollowWatch(): void {
+    const wanted = this.get() !== null && this.getSettings().pet.followCursor
+    if (wanted && !this.followWatch) {
+      this.followWatch = setInterval(() => this.watchCursor(), FOLLOW_WATCH_MS)
+    } else if (!wanted && this.followWatch) {
+      clearInterval(this.followWatch)
+      this.followWatch = null
+    }
+  }
+
+  private cursorTarget(cursor: Point): Point {
+    const area = displayForPoint(this.displays(), cursor)?.workArea ?? this.workArea()
+    return followSpot(cursor, this.positionNow, this.size, this.getSettings().pet.size, area)
+  }
+
+  private watchCursor(): void {
+    // The pointer is on the pet (petting it, using its action bubbles): stay put.
+    if (!this.get() || this.drag || this.chase || this.interactive) return
+    if (!this.behavior?.canFollow()) return
+    const cursor = screen.getCursorScreenPoint()
+    if (cursorIsNear(cursor, this.positionNow, this.size, this.getSettings().pet.size)) return
+    const target = this.cursorTarget(cursor)
+    const dx = target.x - this.positionNow.x
+    const dy = target.y - this.positionNow.y
+    const distance = Math.hypot(dx, dy)
+    // Pinned against a screen edge as close as it can get: nothing to do.
+    if (distance < 8) return
+    this.startChase({ x: dx / distance, y: dy / distance }, distance)
+  }
+
+  private gaitFor(distance: number, current: Gait | null): Gait {
+    const settings = this.getSettings().pet
+    // Pip always hops; the others hop only to catch up from far away.
+    if (settings.character === 'pip') return 'hop'
+    const height = settings.size
+    if (current === 'hop') return distance > height * FOLLOW_HOP_UNTIL ? 'hop' : 'walk'
+    return distance > height * FOLLOW_HOP_FROM ? 'hop' : 'walk'
+  }
+
+  private startChase(heading: Point, distance: number): void {
+    this.halt()
+    const gait = this.gaitFor(distance, null)
+    // Tell the brain first: it halts any roam trip in progress, which would
+    // otherwise cancel this chase too.
+    this.behavior?.startFollow(heading, gait)
+    if (!this.behavior?.isFollowing) return
+    const now = Date.now()
+    const timer = setInterval(() => this.chaseFrame(), MOTION_FRAME_MS)
+    this.chase = {
+      timer,
+      startedAt: now,
+      lastFrameAt: now,
+      gait,
+      side: heading.x >= 0 ? 1 : -1
+    }
+  }
+
+  private chaseFrame(): void {
+    const chase = this.chase
+    if (!chase) return
+    if (!this.behavior?.isFollowing || this.drag) {
+      this.halt()
+      return
+    }
+    const now = Date.now()
+    const dt = Math.min(now - chase.lastFrameAt, 100) / 1000
+    chase.lastFrameAt = now
+
+    const cursor = screen.getCursorScreenPoint()
+    const target = this.cursorTarget(cursor)
+    const dx = target.x - this.positionNow.x
+    const dy = target.y - this.positionNow.y
+    const distance = Math.hypot(dx, dy)
+    // Arrived, or the pointer came to the pet (to pet it): stop here.
+    if (distance < 1.5 || this.interactive) {
+      if (distance < 1.5) this.place(target)
+      this.halt()
+      this.behavior.arrived(now)
+      return
+    }
+
+    const settings = this.getSettings().pet
+    const gait = this.gaitFor(distance, chase.gait)
+    const ramp = Math.min(1, (now - chase.startedAt) / FOLLOW_RAMP_MS)
+    // Ramp up from a standstill, and slow down over the last few dozen pixels.
+    const settle = Math.min(1, 0.3 + distance / 60)
+    const speed = walkSpeed(settings.size, settings.speed) * FOLLOW_SPEED_FACTOR * (gait === 'hop' ? 1.5 : 1) * ramp * settle
+    const step = Math.min(distance, speed * dt)
+    this.place({
+      x: this.positionNow.x + (dx / distance) * step,
+      y: this.positionNow.y + (dy / distance) * step
+    })
+
+    // Tell the renderer only when the facing or gait changes, never per frame.
+    const heading = { x: dx / distance, y: dy / distance }
+    const side = heading.x > 0.25 ? 1 : heading.x < -0.25 ? -1 : chase.side
+    if (side !== chase.side || gait !== chase.gait) {
+      chase.side = side
+      chase.gait = gait
+      this.behavior.followHeading({ x: side * Math.max(Math.abs(heading.x), 0.3), y: heading.y }, gait)
+    }
   }
 
   /* --------------------------------------------------------- interaction */
@@ -342,8 +484,7 @@ export class PetWindow implements PetEnvironment, PetActuator {
     if (!window || this.drag) return
     const cursor = screen.getCursorScreenPoint()
     const bounds = window.getBounds()
-    const inside =
-      cursor.x >= bounds.x && cursor.x < bounds.x + bounds.width && cursor.y >= bounds.y && cursor.y < bounds.y + bounds.height
+    const inside = cursor.x >= bounds.x && cursor.x < bounds.x + bounds.width && cursor.y >= bounds.y && cursor.y < bounds.y + bounds.height
     if (!inside) {
       this.setInteractive(false)
       this.send({ type: 'interactive', value: false })
@@ -419,6 +560,10 @@ export class PetWindow implements PetEnvironment, PetActuator {
     this.behavior?.poke(Date.now(), message)
   }
 
+  act(action: PetAction, message?: string): void {
+    this.behavior?.activity(action, Date.now(), message)
+  }
+
   /** True while a reminder is waiting on the pet — a click acknowledges it. */
   isAlerting(): boolean {
     return this.behavior?.currentMode === 'alert'
@@ -435,7 +580,8 @@ export class PetWindow implements PetEnvironment, PetActuator {
       size: settings.pet.size,
       speed: settings.pet.speed,
       hopBias: settings.pet.character === 'pip' ? 0.75 : settings.pet.character === 'bobo' ? 0.05 : 0.2,
-      speechBubbles: settings.pet.speechBubbles
+      speechBubbles: settings.pet.speechBubbles,
+      follow: settings.pet.followCursor
     }
   }
 
@@ -454,22 +600,27 @@ export class PetWindow implements PetEnvironment, PetActuator {
       window.setBounds({ ...repositioned, ...nextSize })
     }
     this.behavior?.configure(this.behaviorConfig(), Date.now())
+    this.syncFollowWatch()
     this.pushConfig()
   }
 
-  pushConfig(): void {
+  pushConfig(force = false): void {
     const settings = this.getSettings()
-    this.send({
-      type: 'config',
-      character: settings.pet.character,
-      size: settings.pet.size,
-      reducedMotion: settings.general.reducedMotion,
-      speechBubbles: settings.pet.speechBubbles
-    })
+    this.send(
+      {
+        type: 'config',
+        character: settings.pet.character,
+        size: settings.pet.size,
+        reducedMotion: settings.general.reducedMotion,
+        speechBubbles: settings.pet.speechBubbles,
+        actionLabels: actionLabels(createTranslator(settings.general.locale))
+      },
+      force
+    )
   }
 
-  private send(command: PetCommand): void {
+  private send(command: PetCommand, force = false): void {
     const window = this.get()
-    if (window && !window.webContents.isLoading()) window.webContents.send('pet:command', command)
+    if (window && (force || !window.webContents.isLoading())) window.webContents.send('pet:command', command)
   }
 }

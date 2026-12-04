@@ -26,7 +26,7 @@ import {
   type IpcRequest,
   type IpcResponse
 } from '@shared/ipc'
-import type { AppRoute, AppSettings, SoundId } from '@shared/types'
+import type { AppRoute, AppSettings, PetAction, SoundId } from '@shared/types'
 import type { DeepPartial } from '@shared/util'
 
 const commandAllowList = new Set<string>(IPC_COMMAND_CHANNELS)
@@ -109,6 +109,7 @@ const api = {
     dragStart: () => invoke('pet:dragStart'),
     dragEnd: () => invoke('pet:dragEnd'),
     contextMenu: () => invoke('pet:contextMenu'),
+    act: (action: PetAction) => invoke('pet:action', { action }),
     reportError: (message: string) => invoke('pet:reportError', { message: String(message).slice(0, 500) })
   },
 

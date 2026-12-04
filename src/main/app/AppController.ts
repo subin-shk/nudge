@@ -25,7 +25,8 @@ import { app, dialog, Menu, screen, shell } from 'electron'
 import type { WebContents } from 'electron'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import type { AppRoute, AppRuntime, AppSettings, SoundId } from '@shared/types'
+import type { AppRoute, AppRuntime, AppSettings, PetAction, SoundId } from '@shared/types'
+import { PET_ACTIONS } from '@shared/types'
 import type { DisplayInfo, FocusStartRequest, ImportResult, UpdateStatus } from '@shared/ipc'
 import type { DeepPartial } from '@shared/util'
 import { CUSTOM_SOUND_EXTENSIONS } from '@shared/sounds'
@@ -559,10 +560,28 @@ export class AppController {
         checked: settings.pet.roaming,
         click: () => void this.settingsRepo.patch({ pet: { roaming: !this.settingsRepo.get().pet.roaming } })
       },
+      {
+        label: t('pet.menu.follow'),
+        type: 'checkbox',
+        checked: settings.pet.followCursor,
+        click: () => void this.settingsRepo.patch({ pet: { followCursor: !this.settingsRepo.get().pet.followCursor } })
+      },
       { label: t('pet.menu.settings'), click: () => this.windows.navigate('settings') },
       { type: 'separator' },
       { label: t('pet.menu.hide'), click: () => void this.settingsRepo.patch({ pet: { enabled: false } }) }
     ]).popup({ window })
+  }
+
+  /** A hover action bubble: feed, dance, pat or play. */
+  petAction(sender: WebContents, action: string): void {
+    if (!this.fromPet(sender, 'pet:action')) return
+    if (!(PET_ACTIONS as readonly string[]).includes(action)) {
+      log.warn('unknown pet action', { action })
+      return
+    }
+    const settings = this.settingsRepo.get()
+    const t = createTranslator(settings.general.locale)
+    this.windows.pet.act(action as PetAction, t(`pet.say.${action}.${settings.pet.character}`))
   }
 
   reportPetError(sender: WebContents, message: string): void {

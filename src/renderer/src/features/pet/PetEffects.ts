@@ -10,7 +10,7 @@
 import { CanvasTexture, Object3D, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Scene } from 'three'
 import type { PetAnimation } from '@shared/types'
 
-type Kind = 'z' | 'dash' | 'heart' | 'sparkle' | 'drop'
+type Kind = 'z' | 'dash' | 'heart' | 'sparkle' | 'drop' | 'note'
 
 interface Particle {
   sprite: Sprite
@@ -68,6 +68,16 @@ function makeTexture(kind: Kind): CanvasTexture {
       ctx.closePath()
       ctx.fill()
       break
+    case 'note':
+      ctx.font = '800 50px "Segoe UI Symbol", "Segoe UI", system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.lineWidth = 6
+      ctx.strokeStyle = '#ffffff'
+      ctx.strokeText('\u266A', 0, 2)
+      ctx.fillStyle = '#8a5cf6'
+      ctx.fillText('\u266A', 0, 2)
+      break
     case 'drop':
       ctx.fillStyle = '#58b7ff'
       ctx.beginPath()
@@ -93,7 +103,7 @@ export class PetEffects {
 
   constructor(scene: Scene) {
     scene.add(this.container)
-    for (const kind of ['z', 'dash', 'heart', 'sparkle', 'drop'] as const) {
+    for (const kind of ['z', 'dash', 'heart', 'sparkle', 'drop', 'note'] as const) {
       this.textures.set(kind, makeTexture(kind))
     }
     for (let i = 0; i < POOL_SIZE; i++) {
@@ -142,6 +152,22 @@ export class PetEffects {
       case 'wake':
         this.burst('dash', anchor, 2)
         break
+      case 'dance':
+        this.burst('note', anchor, 2)
+        this.emitKind = 'note'
+        this.emitEvery = 0.45
+        break
+      case 'pat':
+        this.emitKind = 'heart'
+        this.emitEvery = 0.7
+        break
+      case 'eat':
+        this.emitKind = 'heart'
+        this.emitEvery = 1.2
+        break
+      case 'play':
+        this.burst('dash', anchor, 2)
+        break
     }
     this.sinceEmit = this.emitEvery
   }
@@ -186,7 +212,8 @@ export class PetEffects {
       particle.velocity.set(spread * 0.4, 0.22 + Math.random() * 0.12, 0)
       particle.life = 1 + Math.random() * 0.4
       particle.baseScale = kind === 'heart' ? 0.09 : 0.06 + Math.random() * 0.04
-      particle.spin = kind === 'sparkle' ? 2.5 : 0
+      particle.spin = kind === 'sparkle' ? 2.5 : kind === 'note' ? (Math.random() < 0.5 ? -0.8 : 0.8) : 0
+      if (kind === 'note') particle.baseScale = 0.1 + Math.random() * 0.03
     }
   }
 

@@ -142,6 +142,15 @@ export type PetAnimation =
   | 'celebrate'
   | 'wave'
   | 'dragged'
+  // Hover actions
+  | 'eat'
+  | 'dance'
+  | 'pat'
+  | 'play'
+
+/** What the user can do to the pet from its hover action bubbles. */
+export const PET_ACTIONS = ['feed', 'dance', 'pat', 'play'] as const
+export type PetAction = (typeof PET_ACTIONS)[number]
 
 /** A command the main process sends to the pet window. Low-frequency by design. */
 export type PetCommand =
@@ -151,6 +160,8 @@ export type PetCommand =
       size: number
       reducedMotion: boolean
       speechBubbles: boolean
+      /** Labels for the hover action bubbles, already translated. */
+      actionLabels: Record<PetAction, string>
     }
   | {
       type: 'animate'

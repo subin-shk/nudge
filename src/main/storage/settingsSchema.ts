@@ -163,6 +163,7 @@ function normalizePet(input: unknown, fallback: PetSettings): PetSettings {
     enabled: bool(raw.enabled, fallback.enabled),
     character: oneOf<PetCharacterId>(raw.character, PET_CHARACTERS, fallback.character),
     roaming: bool(raw.roaming, fallback.roaming),
+    followCursor: bool(raw.followCursor, fallback.followCursor),
     size: bounded(raw.size, LIMITS.petSize, fallback.size),
     speed: clamp(
       typeof raw.speed === 'number' && Number.isFinite(raw.speed) ? Math.round(raw.speed * 10) / 10 : fallback.speed,
